@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://canada-health-guides.github.io/canada-health-guides/sitemap.xml
