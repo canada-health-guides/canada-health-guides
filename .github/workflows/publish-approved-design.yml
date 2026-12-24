@@ -1,0 +1,44 @@
+name: publish-approved-design
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e
+          rm -rf /tmp/gh /tmp/go
+          mkdir -p /tmp/gh /tmp/go google
+          unzip -q github-63-approved-design.zip -d /tmp/gh
+          unzip -q google-sites-63-approved-design.zip -d /tmp/go
+          echo GITHUB_PACK; find /tmp/gh -maxdepth 3 -type f | head -100
+          echo GOOGLE_PACK; find /tmp/go -maxdepth 3 -type f | head -100
+          python3 - <<'PY'
+          import os, shutil
+          def src(root):
+              idx=[]
+              for d,dirs,files in os.walk(root):
+                  if 'index.html' in files:
+                      idx.append(d)
+              if idx:
+                  return sorted(idx, key=lambda p:(p.count(os.sep), len(p)))[0]
+              entries=[os.path.join(root,e) for e in os.listdir(root)]
+              dirs=[e for e in entries if os.path.isdir(e)]
+              return dirs[0] if len(dirs)==1 and len(entries)==1 else root
+          def copy(s,dst,skip):
+              print('COPY',s,'->',dst)
+              shutil.copytree(s,dst,dirs_exist_ok=True,ignore=shutil.ignore_patterns(*skip))
+          copy(src('/tmp/gh'),'.',['.github','google','__MACOSX','.DS_Store'])
+          copy(src('/tmp/go'),'google',['.github','__MACOSX','.DS_Store'])
+          for p in ['index.html','sitemap.xml','robots.txt','google/index.html']:
+              print(p, os.path.exists(p), os.path.getsize(p) if os.path.exists(p) else '-')
+          print('html root+categories', sum(1 for d,_,fs in os.walk('.') if '.git' not in d for f in fs if f.endswith('.html')))
+          PY
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -A
+          git diff --cached --stat | tail -20
+          git commit -m "Publish approved design Felix packs [skip ci]" || exit 0
+          git push
