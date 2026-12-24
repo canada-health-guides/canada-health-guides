@@ -1,0 +1,88 @@
+name: Publish2500
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish GitHub63 and Google63 2500plus
+        run: |
+          set -e
+          rm -rf _x && mkdir _x
+          unzip -o -q github-63-publish-pack-2500plus.zip -d _x
+          find _x -type f | sort | head -100
+          SRC=_x
+          if [ ! -f _x/index.html ]; then D=$(find _x -maxdepth 3 -name '*.html' | head -1); SRC=$(dirname "$D"); fi
+          echo SRC=$SRC
+          rsync -a --exclude='.github/' --exclude='google/' "$SRC"/ ./
+          rm -rf _x
+          python3 - <<'PY'
+          import os,html,re
+          NL=chr(10)
+          t=open('GOOGLE-SITES-63-COMBINED-2500PLUS.txt').read()
+          chunks=[];cur=None
+          for line in t.splitlines():
+              if line.startswith('PAGE ') and ' OF ' in line:
+                  if cur is not None: chunks.append(cur)
+                  cur=[]
+              elif cur is not None: cur.append(line)
+          if cur is not None: chunks.append(cur)
+          print('google pages',len(chunks))
+          os.makedirs('google',exist_ok=True)
+          base='https://canada-health-guides.github.io/canada-health-guides'
+          urls=[];links=[];counts=[]
+          for lines in chunks:
+              title='';slug='';body=[];inbody=False
+              for line in lines:
+                  s=line.strip()
+                  if s.startswith('TITLE: '): title=s[7:]
+                  elif s.startswith('SLUG: '): slug=s[6:]
+                  elif s=='BODY:': inbody=True
+                  elif inbody and s and not s.startswith('='): body.append(s)
+              if not slug: continue
+              out=[];words=0
+              for s in body:
+                  if s.startswith('BUTTON ') and ' -> http' in s:
+                      label,url=s.split(' -> ',1);label=label.split(': ',1)[1]
+                      out.append('<p><a rel="sponsored nofollow" href="'+html.escape(url)+'">'+html.escape(label)+'</a></p>')
+                  elif s.startswith('PAGE TITLE'): pass
+                  else:
+                      words+=len(s.split())
+                      out.append('<p>'+html.escape(s)+'</p>')
+              doc='<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+html.escape(title)+' | Canada Health Guides</title><link rel="canonical" href="'+base+'/google/'+slug+'.html"></head><body><main><h1>'+html.escape(title)+'</h1>'+''.join(out)+'<p><a href="https://sites.google.com/view/canada-health-guides">Canada Health Guides</a></p></main></body></html>'
+              open('google/'+slug+'.html','w').write(doc)
+              urls.append(base+'/google/'+slug+'.html')
+              counts.append(str(words)+' '+slug)
+              links.append('<li><a href="'+slug+'.html">'+html.escape(title)+'</a> ('+str(words)+' words)</li>')
+          open('google/index.html','w').write('<!doctype html><title>Canada Health Guides</title><h1>Canada Health Guides</h1><ul>'+''.join(links)+'</ul>')
+          open('urls-google.txt','w').write(NL.join(urls)+NL)
+          open('word-counts-google.txt','w').write(NL.join(counts)+NL)
+          allurls=[];wc=[]
+          for root,dirs,files in os.walk('.'):
+              if '.git' in root or '.github' in root: continue
+              for f in files:
+                  if f.endswith('.html') and not f.startswith('googlece'):
+                      p=os.path.relpath(os.path.join(root,f),'.')
+                      allurls.append(base+'/'+p)
+                      txt=re.sub('<[^>]+>',' ',open(os.path.join(root,f),errors='ignore').read())
+                      wc.append(str(len(txt.split()))+' '+p)
+          allurls=sorted(set(allurls))
+          open('urls-all.txt','w').write(NL.join(allurls)+NL)
+          open('word-counts-all.txt','w').write(NL.join(sorted(wc))+NL)
+          for i in range(0,len(allurls),30):
+              open('links-batch-'+str(i//30+1)+'.txt','w').write(NL.join(allurls[i:i+30])+NL)
+          sm=['<?xml version="1.0" encoding="UTF-8"?>','<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']+['<url><loc>'+u+'</loc></url>' for u in allurls]+['</urlset>']
+          open('sitemap.xml','w').write(NL.join(sm)+NL)
+          print('total html',len(allurls))
+          print(NL.join(counts[:5]))
+          PY
+      - name: Commit 2500 pages
+        run: |
+          git config user.name 'canada-health-guides'
+          git config user.email 'canada-health-guides@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || git commit -m 'Publish 2500plus GitHub63 Google63 [skip ci]'
+          git push
