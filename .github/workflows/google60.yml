@@ -1,0 +1,57 @@
+name: Google60
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Convert combined text to 60 pages
+        run: |
+          python3 - <<'PY'
+          import re,os,html
+          t=open('GOOGLE-SITES-60-COMBINED-TITLES-SLUGS-BODIES-LINKS.txt').read()
+          parts=re.split(r'={20,}\s*PAGE \d+ OF 60\s*={20,}',t)[1:]
+          print('pages',len(parts))
+          os.makedirs('google',exist_ok=True)
+          base='https://canada-health-guides.github.io/canada-health-guides'
+          urls=[];links=[]
+          for p in parts:
+              title=re.search(r'TITLE: (.+)',p).group(1).strip()
+              slug=re.search(r'SLUG: (.+)',p).group(1).strip()
+              body=p.split('BODY:',1)[1]
+              out=[]
+              for line in body.splitlines():
+                  s=line.strip()
+                  if not s: continue
+                  m=re.match(r'BUTTON \d+: (.+?) -> (https?://\S+)',s)
+                  if m: out.append('<p><a rel="sponsored nofollow" href="'+html.escape(m.group(2))+'">'+html.escape(m.group(1))+'</a></p>')
+                  elif s.startswith('PAGE TITLE'): continue
+                  else: out.append('<p>'+html.escape(s)+'</p>')
+              doc='<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+html.escape(title)+' | Canada Health Guides</title><link rel="canonical" href="'+base+'/google/'+slug+'.html"></head><body><main><h1>'+html.escape(title)+'</h1>'+''.join(out)+'<p><a href="https://sites.google.com/view/canada-health-guides">Canada Health Guides</a></p></main></body></html>'
+              open('google/'+slug+'.html','w').write(doc)
+              urls.append(base+'/google/'+slug+'.html')
+              links.append('<li><a href="'+slug+'.html">'+html.escape(title)+'</a></li>')
+          open('google/index.html','w').write('<!doctype html><title>Canada Health Guides</title><h1>Canada Health Guides</h1><ul>'+''.join(links)+'</ul>')
+          open('urls-google.txt','w').write('\n'.join(urls)+'\n')
+          allurls=[]
+          for root,dirs,files in os.walk('.'):
+              if '.git' in root or '.github' in root: continue
+              for f in files:
+                  if f.endswith('.html') and not f.startswith('googlece'):
+                      allurls.append(base+'/'+os.path.relpath(os.path.join(root,f),'.'))
+          allurls=sorted(set(allurls))
+          open('urls-all.txt','w').write('\n'.join(allurls)+'\n')
+          sm=['<?xml version="1.0" encoding="UTF-8"?>','<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']+['<url><loc>'+u+'</loc></url>' for u in allurls]+['</urlset>']
+          open('sitemap.xml','w').write('\n'.join(sm)+'\n')
+          print('total html',len(allurls))
+          PY
+      - name: Commit Google60 pages
+        run: |
+          git config user.name 'canada-health-guides'
+          git config user.email 'canada-health-guides@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || git commit -m 'Publish Google60 60 pages [skip ci]'
+          git push
